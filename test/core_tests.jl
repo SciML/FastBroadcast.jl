@@ -1,6 +1,5 @@
 using FastBroadcast
 using FixedSizeArrays  # loads FixedSizeArraysExt
-using ThreadTeams  # loads FastBroadcastThreadTeamsExt
 using SparseArrays
 using Test
 
@@ -146,7 +145,7 @@ end
     v = rand(5)
     wt = transpose(rand(7))
     C = similar(A)
-    @test (@.. thread = true C = A * B + sin(A)) == (@.. A * B + sin(A))
+    @test (@.. thread = true C = A * B + sin(A)) == A .* B .+ sin.(A)
     @test (@.. thread = true C = A + v) == A .+ v                      # Cartesian path
     @test (@.. thread = true C = A + wt) == A .+ wt
     @test (@.. thread = true C = 2A + 1) == 2A .+ 1
@@ -158,11 +157,13 @@ end
     @test (@.. thread = true U = T + abs2(T)) == T .+ abs2.(T)
     @test (@.. thread = true U = T + v[1:3]) == T .+ v[1:3]
     x = rand(3)                                                       # 1-D, few elements
-    @test (@.. thread = true x = x * 2) == x
+    doubled = x .* 2
+    @test (@.. thread = true x = x * 2) == doubled
     y = similar(x)
     @test (@.. thread = true y = exp(x)) == exp.(x)
     M = rand(10, 1)                                                   # last axis of length 1
-    @test (@.. thread = true M = M + 1) == M
+    incremented = M .+ 1
+    @test (@.. thread = true M = M + 1) == incremented
     d0 = fill(0.0)                                                    # 0-dimensional
     @test (@.. thread = true d0 = 1.0 + 2.0)[] == 3.0
     w = rand(7)
@@ -187,14 +188,13 @@ let v = rand(8), A = rand(4, 2), V = rand(8, 1), a = similar(v), b = similar(v)
     @test_throws DimensionMismatch @.. a += A
 end
 
-@testset "ThreadTeams error hint (issue #91)" begin
-    # Run a fresh Julia process that loads FastBroadcast without ThreadTeams,
-    # trigger `@.. thread=true`, and check that the MethodError shows a hint
-    # pointing the user to `using ThreadTeams`.
+@testset "Threading error hint (issue #91)" begin
+    # A fresh process without a backend should get a hint naming both packages.
     script = """
         push!(LOAD_PATH, $(repr(dirname(Base.active_project()))))
         using FastBroadcast
         @assert Base.get_extension(FastBroadcast, :FastBroadcastThreadTeamsExt) === nothing
+        @assert Base.get_extension(FastBroadcast, :FastBroadcastPolyesterExt) === nothing
         xs = [1.0, 2.0, 3.0]
         try
             @.. thread=true sin(xs)
@@ -204,7 +204,7 @@ end
             io = IOBuffer()
             Base.showerror(io, err)
             msg = String(take!(io))
-            occursin("using ThreadTeams", msg) || error("hint missing:\\n" * msg)
+            all(pkg -> occursin(pkg, msg), ("using ThreadTeams", "using Polyester")) || error("hint missing:\\n" * msg)
         end
     """
     cmd = `$(Base.julia_cmd()) --startup-file=no --project=$(Base.active_project()) -e $script`

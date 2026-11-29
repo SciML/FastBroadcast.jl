@@ -5,7 +5,15 @@ using FastBroadcast: FastBroadcast, Serial, fast_materialize, fast_materialize!,
 using Base.Broadcast: AbstractArrayStyle, Broadcasted
 using Polyester: batch
 
-@inline function _batch_broadcast_fn((dst, last_dstaxes, bc, ndims, fast), start, stop)
+# Preserve the array wrappers that encode broadcast axes for the block kernel.
+# Polyester converts bare array and Broadcasted arguments to pointer arrays.
+struct BroadcastOperands{D, B}
+    dst::D
+    bc::B
+end
+
+@inline function _batch_broadcast_fn((operands, last_dstaxes, ndims, fast), start, stop)
+    (; dst, bc) = operands
     r = @inbounds last_dstaxes[start:stop]
     if fast isa Val{true}
         _fast_materialize_block!(dst, bc, r)
@@ -42,9 +50,8 @@ function FastBroadcast.fast_materialize_threaded!(::Val{:Polyester}, dst, bc::Br
     batch(
         _batch_broadcast_fn,
         (length(last_dstaxes), Threads.nthreads()),
-        dst,
+        BroadcastOperands(dst, bc),
         last_dstaxes,
-        bc,
         ndims,
         Val(fast)
     )

@@ -51,7 +51,9 @@ end
 
 function FastBroadcast.fast_materialize_threaded!(dst, bc::Broadcasted{S}) where {S}
     dstaxes = axes(dst)
-    if S <: AbstractArrayStyle{0} || isempty(dstaxes) || !indices_do_not_alias(typeof(dst))
+    # Dense arrays have independent slots even when their elements are references.
+    independent_slots = dst isa Array || indices_do_not_alias(typeof(dst))
+    if S <: AbstractArrayStyle{0} || isempty(dstaxes) || !independent_slots
         return fast_materialize!(Serial(), dst, bc)
     end
     last_dstaxes = dstaxes[end]

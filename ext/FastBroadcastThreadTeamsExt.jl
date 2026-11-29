@@ -1,8 +1,8 @@
 module FastBroadcastThreadTeamsExt
 
-using FastBroadcast: FastBroadcast, Serial, fast_materialize!, _view,
-    _check_fast_materialize, _fast_materialize_block!
-using Base.Broadcast: Broadcasted, DefaultArrayStyle, materialize
+using FastBroadcast: FastBroadcast, Serial, fast_materialize, fast_materialize!, _view,
+    _can_partition, _check_fast_materialize, _fast_materialize_block!, use_fast_broadcast
+using Base.Broadcast: AbstractArrayStyle, Broadcasted
 using ThreadTeams: ThreadTeams, TeamScheduler, tforeach, index_chunks
 
 # The last axis of `dst` is split into one contiguous chunk per thread (fewer when the
@@ -10,7 +10,7 @@ using ThreadTeams: ThreadTeams, TeamScheduler, tforeach, index_chunks
 # thread). The chunks run on ThreadTeams' persistent worker team with the `TeamScheduler`:
 # chunk 1 on the calling task, the others on the sticky worker tasks.
 #
-# On FastBroadcast's fast path (`DefaultArrayStyle`), a chunk is materialized by the serial
+# On FastBroadcast's fast path, a chunk is materialized by the serial
 # kernel over the block's indices into the original arrays (`_fast_materialize_block!`).
 # Other broadcast styles are materialized by `Base` on views of the chunk.
 struct BlockBroadcast{D, A, B}
@@ -39,34 +39,37 @@ end
 Base.@propagate_inbounds function FastBroadcast.fast_materialize_threaded(
         bc::Broadcasted{S}
     ) where {S}
-    if S === DefaultArrayStyle{0}
-        return only(bc)
-    elseif S <: DefaultArrayStyle
-        FastBroadcast.fast_materialize_threaded!(
+    if use_fast_broadcast(S) && !(S <: AbstractArrayStyle{0})
+        return FastBroadcast.fast_materialize_threaded!(
             similar(bc, Base.Broadcast.combine_eltypes(bc.f, bc.args)),
             bc
         )
-    else
-        materialize(bc)
     end
+    return fast_materialize(Serial(), bc)
 end
 
 function FastBroadcast.fast_materialize_threaded!(dst, bc::Broadcasted{S}) where {S}
     dstaxes = axes(dst)
-    if S === DefaultArrayStyle{0} || length(dstaxes) == 0
+    if S <: AbstractArrayStyle{0} || isempty(dstaxes)
         return fast_materialize!(Serial(), dst, bc)
     end
     last_dstaxes = dstaxes[end]
-    n = ThreadTeams.nchunks(last_dstaxes, TeamScheduler())
-    if S <: DefaultArrayStyle
+    ndims = Val(length(dstaxes))
+    fast = use_fast_broadcast(S)
+    if fast
         _check_fast_materialize(dst, bc)
+    elseif !_can_partition(bc, last_dstaxes, ndims)
+        return fast_materialize!(Serial(), dst, bc)
+    end
+    n = ThreadTeams.nchunks(last_dstaxes, TeamScheduler())
+    if fast
         tforeach(
             BlockBroadcast(dst, last_dstaxes, bc), index_chunks(last_dstaxes; n);
             scheduler = TeamScheduler()
         )
     else
         tforeach(
-            ViewBroadcast(dst, last_dstaxes, bc, Val(length(dstaxes))),
+            ViewBroadcast(dst, last_dstaxes, bc, ndims),
             index_chunks(last_dstaxes; n);
             scheduler = TeamScheduler()
         )

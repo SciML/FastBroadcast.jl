@@ -1,9 +1,8 @@
 using SciMLTesting, FastBroadcast, Test
 
 # ExplicitImports only sees an extension module once its trigger package is loaded, so
-# load every weakdep here to bring FastBroadcastStaticExt and FastBroadcastThreadTeamsExt
-# into the set of scanned submodules.
-using Static, ThreadTeams
+# load every weakdep here to bring the extensions into the set of scanned submodules.
+using Polyester, Static, ThreadTeams
 
 # ExplicitImports ignore-lists (per-check, keyed by check short name). Every entry is
 # a non-public name of a dependency that FastBroadcast must use and that has no public
@@ -20,6 +19,7 @@ using Static, ThreadTeams
 #     (confirmed: not exported, not `public`-declared) with no public replacement.
 #   * ThreadTeams `nchunks` is documented API (the number of chunks a loop gets right now,
 #     used to split the last axis) but ThreadTeams declares nothing `public`.
+#   * Polyester `batch` runs the broadcast callback once per block.
 #   * FastBroadcast's own `fast_materialize`/`fast_materialize!`/`fast_materialize_threaded`/
 #     `fast_materialize_threaded!`/`_view`/`_check_fast_materialize`/
 #     `_fast_materialize_block!` are the internal hooks and kernels its extensions exist
@@ -30,7 +30,7 @@ const EI_KWARGS = (;
         ignore = (
             :Broadcasted, :DefaultArrayStyle, :materialize, :materialize!,
             :flatten_tuples, :indices_do_not_alias, :Fix1,
-            :_view, :fast_materialize, :fast_materialize!,
+            :_view, :fast_materialize, :fast_materialize!, :batch,
             :_check_fast_materialize, :_fast_materialize_block!,
         ),
     ),
@@ -49,7 +49,7 @@ const EI_KWARGS = (;
 # ExplicitImports silently skips an extension that fails to load, so assert the
 # extension modules actually exist rather than trusting a green run_qa.
 @testset "Extensions loaded" begin
-    for ext in (:FastBroadcastStaticExt, :FastBroadcastThreadTeamsExt)
+    for ext in (:FastBroadcastPolyesterExt, :FastBroadcastStaticExt, :FastBroadcastThreadTeamsExt)
         @test Base.get_extension(FastBroadcast, ext) !== nothing
     end
 end

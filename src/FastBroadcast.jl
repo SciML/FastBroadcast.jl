@@ -17,6 +17,7 @@ enables multithreaded broadcasting on the persistent worker team of
 `tforeach` with the `TeamScheduler`). Using a type instead of `true` allows
 compile-time dispatch and prevents invalidations when ThreadTeams is loaded
 (the `Serial` code path never references threaded methods).
+Polyester also enables threading when loaded on its own.
 
 # Example
 ```julia
@@ -108,6 +109,10 @@ check_no_dyn_broadcast(::Union{Number, Base.RefValue}, ::Tuple{Vararg{Any, N}}) 
 @inline function check_no_dyn_broadcast(B, ax::Tuple{Vararg{Any, N}}) where {N}
     bx = semi_static_axes(B)
     MN = min(length(ax), length(bx))
+    for d in (MN + 1):length(bx)
+        b = bx[d]
+        (b isa SingularAxis || length(b) == 1) || return false
+    end
     subax = ntuple(Fix1(Base.getindex, ax), Val(MN))
     subbx = ntuple(Fix1(Base.getindex, bx), Val(MN))
     return _rall(_rmap(axismatch, subax, subbx))
@@ -292,29 +297,30 @@ end
 """
     fast_materialize_threaded(bc)
 
-Threaded version of `fast_materialize`. Requires the ThreadTeams.jl package to be loaded
-(which activates the FastBroadcastThreadTeamsExt extension).
+Threaded version of `fast_materialize`. Load ThreadTeams.jl or Polyester.jl to enable
+threading. ThreadTeams takes precedence when both packages are loaded.
 """
-function fast_materialize_threaded end
+# The ThreadTeams extension defines more specific methods for `Broadcasted`.
+@inline fast_materialize_threaded(bc) = fast_materialize_threaded(Val(:Polyester), bc)
 
 """
     fast_materialize_threaded!(dst, bc)
 
-Threaded in-place version of `fast_materialize!`. Requires the ThreadTeams.jl package
-to be loaded (which activates the FastBroadcastThreadTeamsExt extension).
+Threaded in-place version of `fast_materialize!`. Load ThreadTeams.jl or Polyester.jl
+to enable threading. ThreadTeams takes precedence when both packages are loaded.
 """
-function fast_materialize_threaded! end
+@inline fast_materialize_threaded!(dst, bc) = fast_materialize_threaded!(Val(:Polyester), dst, bc)
 
 function __init__()
     return Base.Experimental.register_error_hint(MethodError) do io, exc, _argtypes, _kwargs
         if exc.f === fast_materialize_threaded || exc.f === fast_materialize_threaded!
-            if Base.get_extension(@__MODULE__, :FastBroadcastThreadTeamsExt) === nothing
+            if Base.get_extension(@__MODULE__, :FastBroadcastThreadTeamsExt) === nothing &&
+                    Base.get_extension(@__MODULE__, :FastBroadcastPolyesterExt) === nothing
                 print(
                     io,
                     "\n\n`@.. thread=true` (and `FastBroadcast.fast_materialize_threaded`/",
-                    "`fast_materialize_threaded!`) requires the ThreadTeams.jl package to be loaded. ",
-                    "Run `using ThreadTeams` (or `import ThreadTeams`) to load the ",
-                    "FastBroadcastThreadTeamsExt extension."
+                    "`fast_materialize_threaded!`) requires a threading backend. ",
+                    "Run `using ThreadTeams` or `using Polyester` to load one."
                 )
             end
         end
@@ -522,7 +528,8 @@ It additionally provides two optional keyword arguments:
     Accepts `Serial()`, `Threaded()`, `false`, or `true`. Using the type-based
     `Serial()`/`Threaded()` is preferred as it enables compile-time dispatch and
     avoids invalidations when ThreadTeams is loaded. Requires `using ThreadTeams`
-    for threaded execution.
+    or `using Polyester` for threaded execution. ThreadTeams takes precedence when
+    both packages are loaded.
     This only works if broadcast=false.
 - broadcast: Defaults to `false`. If `true`, it will broadcast axes with dynamic
     runtime sizes of `1` to larger sizes, if `false` only sizes known to be `1`

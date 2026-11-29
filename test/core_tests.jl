@@ -165,7 +165,8 @@ end
     incremented = M .+ 1
     @test (@.. thread = true M = M + 1) == incremented
     d0 = fill(0.0)                                                    # 0-dimensional
-    @test (@.. thread = true d0 = 1.0 + 2.0)[] == 3.0
+    a0 = [2]
+    @test (@.. thread = true d0 = a0 + 1)[] == 3.0
     w = rand(7)
     @test_throws DimensionMismatch @.. thread = true C = A + w
     @test_throws DimensionMismatch @.. thread = true C = A + rand(5, 8)

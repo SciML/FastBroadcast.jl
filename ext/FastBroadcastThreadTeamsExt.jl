@@ -2,6 +2,7 @@ module FastBroadcastThreadTeamsExt
 
 using FastBroadcast: FastBroadcast, Serial, fast_materialize, fast_materialize!, _view,
     _can_partition, _check_fast_materialize, _fast_materialize_block!, use_fast_broadcast
+using ArrayInterface: indices_do_not_alias
 using Base.Broadcast: AbstractArrayStyle, Broadcasted
 using ThreadTeams: ThreadTeams, TeamScheduler, tforeach, index_chunks
 
@@ -50,7 +51,7 @@ end
 
 function FastBroadcast.fast_materialize_threaded!(dst, bc::Broadcasted{S}) where {S}
     dstaxes = axes(dst)
-    if S <: AbstractArrayStyle{0} || isempty(dstaxes)
+    if S <: AbstractArrayStyle{0} || isempty(dstaxes) || !indices_do_not_alias(typeof(dst))
         return fast_materialize!(Serial(), dst, bc)
     end
     last_dstaxes = dstaxes[end]

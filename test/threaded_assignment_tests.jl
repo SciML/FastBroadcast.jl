@@ -31,3 +31,20 @@ end
     @test (@.. thread = true dest = src + 1) === dest
     @test Tuple(dest) == src .+ 1
 end
+
+@testset "Packed Boolean broadcasts" begin
+    # All 63 bits share a word, even when the backend splits the indices.
+    src = ones(Int, 63)
+    expected = isodd.(src)
+    for dest in (falses(63), view(falses(65), 2:64))
+        @test all(1:512) do _
+            fill!(dest, false)
+            result = @.. thread = true dest = isodd(src)
+            result === dest && dest == expected
+        end
+    end
+    @test all(1:512) do _
+        result = @.. thread = true isodd(src)
+        result isa BitVector && result == expected
+    end
+end

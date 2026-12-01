@@ -49,11 +49,16 @@ julia> @btime fast_foo9($a, $b, $c, $d, $e, $f, $g, $h, $i);
 ## Threading
 
 The macro `@..` accepts a keyword argument `thread` to control whether the
-broadcast should use multithreading via [Polyester.jl](https://github.com/JuliaSIMD/Polyester.jl)
-(disabled by default). Start Julia with multiple threads to benefit from this.
+broadcast should use multithreading via [ThreadTeams.jl](https://github.com/vchuravy/ThreadTeams.jl)
+(disabled by default): the last axis of the destination is split into one contiguous chunk
+per thread, and the chunks run as an [OhMyThreads.jl](https://github.com/JuliaFolds2/OhMyThreads.jl)
+`tforeach` on ThreadTeams' persistent worker team (`TeamScheduler`). Start Julia with
+multiple threads to benefit from this, and load `ThreadTeams` to activate the threaded
+code path. Destinations whose elements can share storage, such as `BitArray`,
+use serial execution.
 
 ```julia
-julia> using FastBroadcast, Polyester
+julia> using FastBroadcast, ThreadTeams
 
 julia> function foo_serial!(dest, src)
            @.. thread=false dest = log(src)
@@ -67,18 +72,16 @@ foo_parallel! (generic function with 1 method)
 
 julia> src = rand(10^4); dest = similar(src);
 
-julia> @btime foo_serial!($dest, $src);
-  50.860 μs (0 allocations: 0 bytes)
+julia> foo_serial!(dest, src);
 
-julia> @btime foo_parallel!($dest, $src);
-  17.245 μs (1 allocation: 48 bytes)
+julia> foo_parallel!(dest, src);
 ```
 
 The `thread` argument accepts `true`/`false` or the exported types
 `Serial()`/`Threaded()`. When the threading choice is stored in a
 type-parameterized struct (e.g. an algorithm configuration), using
 `Serial()`/`Threaded()` enables compile-time dispatch and avoids
-invalidations when Polyester is loaded:
+invalidations when ThreadTeams is loaded:
 
 ```julia
 julia> function foo_maybe_parallel!(dest, src, thread)
@@ -86,9 +89,7 @@ julia> function foo_maybe_parallel!(dest, src, thread)
        end
 foo_maybe_parallel! (generic function with 1 method)
 
-julia> @btime foo_maybe_parallel!($dest, $src, $(Serial()));
-  51.682 μs (0 allocations: 0 bytes)
+julia> foo_maybe_parallel!(dest, src, Serial());
 
-julia> @btime foo_maybe_parallel!($dest, $src, $(Threaded()));
-  17.360 μs (1 allocation: 48 bytes)
+julia> foo_maybe_parallel!(dest, src, Threaded());
 ```

@@ -12,10 +12,12 @@ PrecompileTools = "aea7be01-6a6a-4083-8856-8a6e6704d82a"
 FixedSizeArrays = "3821ddf9-e5b5-40d5-8e25-6813ab96b5e2"
 Polyester = "f517fe37-dbe3-4b94-8317-1923a5111588"
 Static = "aedffcd0-7271-4cad-89d0-dc628f76c6d3"
+ThreadTeams = "100744f9-5cbb-42a9-938e-f15a20f71997"
 
 [extensions]
 FastBroadcastPolyesterExt = "Polyester"
 FastBroadcastStaticExt = "Static"
+FastBroadcastThreadTeamsExt = "ThreadTeams"
 FixedSizeArraysExt = "FixedSizeArrays"
 
 [compat]
@@ -32,6 +34,7 @@ SciMLTesting = "2.4"
 SparseArrays = "1"
 Static = "1"
 Test = "1"
+ThreadTeams = "1.0"
 julia = "1.10"
 
 [extras]
@@ -45,6 +48,7 @@ SciMLTesting = "09d9d899-5365-40a9-917a-5f67fddea283"
 SparseArrays = "2f01184e-e22b-5df5-ae63-d93ebab69eaf"
 Static = "aedffcd0-7271-4cad-89d0-dc628f76c6d3"
 Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
+ThreadTeams = "100744f9-5cbb-42a9-938e-f15a20f71997"
 
 [targets]
-test = ["FixedSizeArrays", "InteractiveUtils", "MuladdMacro", "PerformanceTestTools", "Polyester", "SafeTestsets", "SciMLTesting", "SparseArrays", "Static", "Test"]
+test = ["FixedSizeArrays", "InteractiveUtils", "MuladdMacro", "PerformanceTestTools", "Polyester", "SafeTestsets", "SciMLTesting", "SparseArrays", "Static", "Test", "ThreadTeams"]

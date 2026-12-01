@@ -118,7 +118,7 @@ check_no_dyn_broadcast(::Union{Number, Base.RefValue}, ::Tuple{Vararg{Any, N}}) 
     return _rall(_rmap(axismatch, subax, subbx))
 end
 
-@inline function check_no_dyn_broadcast(bc::Broadcasted, ax::Tuple{Vararg{Any, N}}) where {N}
+Base.@constprop :none @inline function check_no_dyn_broadcast(bc::Broadcasted, ax::Tuple{Vararg{Any, N}}) where {N}
     return _rall(_rmap(check_no_dyn_broadcast, bc.args, ntuple(Returns(ax), Val(length(bc.args)))))
 end
 
@@ -144,7 +144,7 @@ end
 @inline _fastindex(b::Tuple{X}, _) where {X} = only(b)
 @inline _fastindex(b::Base.RefValue, _) = b[]
 @inline _fastindex(b::Tuple{X, Y, Vararg}, i) where {X, Y} = @inbounds b[i]
-@inline _fastindex(b::Broadcasted, i) = b.f(_rmap(_fastindex, b.args, ntuple(Returns(i), length(b.args)))...)
+Base.@constprop :none @inline _fastindex(b::Broadcasted, i) = b.f(_rmap(_fastindex, b.args, ntuple(Returns(i), length(b.args)))...)
 @inline function _fastindex(A, i)
     i isa Int && return @inbounds A[i]
     axs = semi_static_axes(A)
@@ -182,7 +182,9 @@ end
     return nothing
 end
 
-@inline function _fast_materialize!(dst, ::Val{NOALIAS}, bc::Broadcasted) where {NOALIAS}
+# Constants in a `Broadcasted` cannot change these result types, but each distinct
+# constant set would be const-propagated again; the inlined code is the same without it.
+Base.@constprop :none @inline function _fast_materialize!(dst, ::Val{NOALIAS}, bc::Broadcasted) where {NOALIAS}
     _check_fast_materialize(dst, bc)
     _islinear = broadcast_islinear(bc, semi_static_axes(dst))
     __fast_materialize!(dst, Val(NOALIAS), bc, Val(_islinear))
@@ -192,8 +194,8 @@ end
 # The indices of the block of `dst` whose last-axis indices are `r`. In linear indexing
 # the block is contiguous (column-major), so it is a `UnitRange`.
 @inline function _block_indices(dst, ::Val{false}, r)
-    isempty(r) && return 1:0
     ax = axes(dst)
+    (isempty(r) || any(isempty, ax)) && return 1:0
     L = LinearIndices(dst)
     lo = @inbounds L[map(first, Base.front(ax))..., first(r)]
     hi = @inbounds L[map(last, Base.front(ax))..., last(r)]
@@ -207,9 +209,7 @@ end
 Materialize `bc` into the block of `dst` whose indices in the last axis are `r`, without
 checking the axes (the caller does so once with `_check_fast_materialize`). This is what
 the threaded path runs per chunk: the original arrays are indexed with the block's linear
-or Cartesian indices, so the kernel is the serial one, with a single induction variable.
-(A `view` per chunk instead costs one induction variable per array in the inner loop,
-plus their spills around calls, about 40% more instructions.)
+or Cartesian indices using the serial kernel.
 """
 @inline function _fast_materialize_block!(dst::A, bc::Broadcasted, r) where {A}
     _islinear = Val(broadcast_islinear(bc, semi_static_axes(dst)))
@@ -217,10 +217,21 @@ plus their spills around calls, about 40% more instructions.)
     return dst
 end
 
-# these are needed for `RecursiveArrayTools`'s fast broadcast extension
+"""
+    use_fast_broadcast(::Type{<:Base.Broadcast.BroadcastStyle})::Bool
+
+Whether `@..` evaluates a broadcast with the given style on its fast path rather than
+falling back to `Base.Broadcast.materialize`/`materialize!`.
+
+Defaults to `true` only for `DefaultArrayStyle`. Array types with a custom broadcast
+style that only controls the type of the output (e.g. `FixedSizeArray`) can opt in,
+provided that their elements can be read and written elementwise with
+`getindex`/`setindex!` and that `similar(bc, T)` returns a suitable destination.
+As in Base, broadcasts with a style `<: AbstractArrayStyle{0}` are materialized to a
+scalar, which is computed only once.
+"""
 use_fast_broadcast(_) = false
 use_fast_broadcast(::Type{<:Base.Broadcast.DefaultArrayStyle}) = true
-use_fast_broadcast(::Type{<:Base.Broadcast.DefaultArrayStyle{0}}) = false
 
 # Legacy 4-arg fallback (old API compat)
 fast_materialize!(_, _, dst, x) = dst .= x
@@ -237,10 +248,12 @@ end
 Base.@propagate_inbounds function fast_materialize!(
         ::Serial, dst::A, bc::Broadcasted{S}
     ) where {S, A}
-    return if S === Base.Broadcast.DefaultArrayStyle{0}
-        fill!(dst, bc[1])
-    elseif S <: Base.Broadcast.DefaultArrayStyle
-        _fast_materialize!(dst, Val(indices_do_not_alias(A)), bc)
+    return if use_fast_broadcast(S)
+        if S <: Base.Broadcast.AbstractArrayStyle{0}
+            fill!(dst, bc[1])
+        else
+            _fast_materialize!(dst, Val(indices_do_not_alias(A)), bc)
+        end
     else
         materialize!(dst, bc)
     end
@@ -249,14 +262,16 @@ end
 Base.@propagate_inbounds function fast_materialize(
         ::Serial, bc::Broadcasted{S}
     ) where {S}
-    if S === Base.Broadcast.DefaultArrayStyle{0}
-        return only(bc)
-    elseif S <: Base.Broadcast.DefaultArrayStyle
-        fast_materialize!(
-            Serial(),
-            similar(bc, Base.Broadcast.combine_eltypes(bc.f, bc.args)),
-            bc
-        )
+    return if use_fast_broadcast(S)
+        if S <: Base.Broadcast.AbstractArrayStyle{0}
+            only(bc)
+        else
+            fast_materialize!(
+                Serial(),
+                similar(bc, Base.Broadcast.combine_eltypes(bc.f, bc.args)),
+                bc
+            )
+        end
     else
         materialize(bc)
     end
@@ -294,6 +309,17 @@ end
 @inline _view(bc::Base.Broadcast.Broadcasted{<:Base.Broadcast.AbstractArrayStyle}, _, ::Val{N}) where {N} = bc
 @inline _view(t::Tuple{Vararg{AbstractRange, N}}, r, ::Val{N}) where {N} = (Base.front(t)..., r)
 
+# A view of a block must slice every operand that varies along the split axis.
+@inline _can_partition(_, _, ::Val) = true
+@inline _can_partition(A::AbstractArray{<:Any, N}, ax, ::Val{N}) where {N} = axes(A, N) == ax
+@inline _can_partition(t::Tuple, _, ::Val{1}) = length(t) == 1
+@inline _can_partition(::Broadcasted, _, ::Val) = false
+@inline function _can_partition(
+        bc::Broadcasted{<:Base.Broadcast.AbstractArrayStyle{N}, Nothing}, ax, vn::Val{N}
+    ) where {N}
+    return all(arg -> _can_partition(arg, ax, vn), bc.args)
+end
+
 """
     fast_materialize_threaded(bc)
 
@@ -329,7 +355,7 @@ end
 
 
 _dim0(_) = false
-_dim0(::Base.Broadcast.Broadcasted{Base.Broadcast.DefaultArrayStyle{0}}) = true
+_dim0(::Base.Broadcast.Broadcasted{S}) where {S} = use_fast_broadcast(S) && S <: Base.Broadcast.AbstractArrayStyle{0}
 @inline function _broadcasted(f::F, args...) where {F}
     bc = Base.Broadcast.broadcasted(f, args...)
     return _dim0(bc) ? only(bc) : bc

@@ -5,17 +5,15 @@ using Test
 
 run_tests(;
     core = function ()
-        @safetestset "FastBroadcast" begin
-            include(joinpath(@__DIR__, "core_tests.jl"))
-        end
         for (backend, other) in ((:ThreadTeams, :Polyester), (:Polyester, :ThreadTeams))
             backend_ext = Symbol("FastBroadcast", backend, "Ext")
             other_ext = Symbol("FastBroadcast", other, "Ext")
             script = """
             using FastBroadcast, Test, $backend
-            @testset verbose = true "Threaded assignments ($backend)" begin
+            @testset verbose = true "FastBroadcast ($backend)" begin
                 @test Base.get_extension(FastBroadcast, $(repr(backend_ext))) !== nothing
                 @test Base.get_extension(FastBroadcast, $(repr(other_ext))) === nothing
+                include($(repr(joinpath(@__DIR__, "core_tests.jl"))))
                 include($(repr(joinpath(@__DIR__, "threaded_assignment_tests.jl"))))
             end
             using $other
@@ -28,7 +26,7 @@ run_tests(;
                 @test which(FastBroadcast.fast_materialize_threaded!, (typeof(dst), typeof(bc))).module === teams
             end
             """
-            cmd = `$(Base.julia_cmd()) --startup-file=no --threads=$(Threads.nthreads()) --check-bounds=yes --project=$(Base.active_project()) -e $script`
+            cmd = `$(Base.julia_cmd()) --startup-file=no --threads=4 --check-bounds=yes --project=$(Base.active_project()) -e $script`
             @test success(pipeline(cmd; stdout = stdout, stderr = stderr))
         end
         @safetestset "DimensionMismatch" begin

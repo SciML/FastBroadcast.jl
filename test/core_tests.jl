@@ -1,5 +1,5 @@
 using FastBroadcast
-using ThreadTeams  # loads FastBroadcastThreadTeamsExt
+using FixedSizeArrays  # loads FixedSizeArraysExt
 using SparseArrays
 using Test
 
@@ -145,7 +145,7 @@ end
     v = rand(5)
     wt = transpose(rand(7))
     C = similar(A)
-    @test (@.. thread = true C = A * B + sin(A)) == (@.. A * B + sin(A))
+    @test (@.. thread = true C = A * B + sin(A)) == A .* B .+ sin.(A)
     @test (@.. thread = true C = A + v) == A .+ v                      # Cartesian path
     @test (@.. thread = true C = A + wt) == A .+ wt
     @test (@.. thread = true C = 2A + 1) == 2A .+ 1
@@ -157,13 +157,16 @@ end
     @test (@.. thread = true U = T + abs2(T)) == T .+ abs2.(T)
     @test (@.. thread = true U = T + v[1:3]) == T .+ v[1:3]
     x = rand(3)                                                       # 1-D, few elements
-    @test (@.. thread = true x = x * 2) == x
+    doubled = x .* 2
+    @test (@.. thread = true x = x * 2) == doubled
     y = similar(x)
     @test (@.. thread = true y = exp(x)) == exp.(x)
     M = rand(10, 1)                                                   # last axis of length 1
-    @test (@.. thread = true M = M + 1) == M
+    incremented = M .+ 1
+    @test (@.. thread = true M = M + 1) == incremented
     d0 = fill(0.0)                                                    # 0-dimensional
-    @test (@.. thread = true d0 = 1.0 + 2.0)[] == 3.0
+    a0 = [2]
+    @test (@.. thread = true d0 = a0 + 1)[] == 3.0
     w = rand(7)
     @test_throws DimensionMismatch @.. thread = true C = A + w
     @test_throws DimensionMismatch @.. thread = true C = A + rand(5, 8)
@@ -186,14 +189,13 @@ let v = rand(8), A = rand(4, 2), V = rand(8, 1), a = similar(v), b = similar(v)
     @test_throws DimensionMismatch @.. a += A
 end
 
-@testset "ThreadTeams error hint (issue #91)" begin
-    # Run a fresh Julia process that loads FastBroadcast without ThreadTeams,
-    # trigger `@.. thread=true`, and check that the MethodError shows a hint
-    # pointing the user to `using ThreadTeams`.
+@testset "Threading error hint (issue #91)" begin
+    # A fresh process without a backend should get a hint naming both packages.
     script = """
         push!(LOAD_PATH, $(repr(dirname(Base.active_project()))))
         using FastBroadcast
         @assert Base.get_extension(FastBroadcast, :FastBroadcastThreadTeamsExt) === nothing
+        @assert Base.get_extension(FastBroadcast, :FastBroadcastPolyesterExt) === nothing
         xs = [1.0, 2.0, 3.0]
         try
             @.. thread=true sin(xs)
@@ -203,9 +205,58 @@ end
             io = IOBuffer()
             Base.showerror(io, err)
             msg = String(take!(io))
-            occursin("using ThreadTeams", msg) || error("hint missing:\\n" * msg)
+            all(pkg -> occursin(pkg, msg), ("using ThreadTeams", "using Polyester")) || error("hint missing:\\n" * msg)
         end
     """
     cmd = `$(Base.julia_cmd()) --startup-file=no --project=$(Base.active_project()) -e $script`
     @test success(pipeline(cmd; stdout = stdout, stderr = stderr))
+end
+
+@testset "FixedSizeArrays (issue #126)" begin
+    style(x) = typeof(Base.BroadcastStyle(typeof(x)))
+
+    x, y, z = FixedSizeVector(zeros(4)), FixedSizeVector(rand(4)), FixedSizeVector(rand(4))
+    @test FastBroadcast.use_fast_broadcast(style(x))
+    @test (@.. x = y + 0.5 * z) == y .+ 0.5 .* z
+    @test (@.. thread = true x = y - z) == y .- z
+
+    # mixed with `Array`s
+    v = rand(4)
+    @test (@.. x = y * v) == y .* v
+    w = zeros(4)
+    @test (@.. w = y + v) == y .+ v
+
+    # out-of-place
+    r = @.. y + 2 * z
+    @test r isa FixedSizeVector{Float64}
+    @test r == y .+ 2 .* z
+    r = @.. thread = true y + 2 * z
+    @test r isa FixedSizeVector{Float64}
+    @test r == y .+ 2 .* z
+
+    # matrices, including broadcasting of vectors and transposed vectors
+    A, B = FixedSizeMatrix(zeros(3, 4)), FixedSizeMatrix(rand(3, 4))
+    c, d = FixedSizeVector(rand(3)), transpose(FixedSizeVector(rand(4)))
+    @test (@.. A = B + c * d) == B .+ c .* d
+    @test (@.. B * c) == B .* c
+
+    # as for `Array`s, dynamic broadcasts are not supported
+    @test_throws DimensionMismatch @.. A = B + FixedSizeMatrix(rand(1, 4))
+    @test_throws DimensionMismatch @.. x = A
+
+    # zero-dimensional broadcasts are materialized to a scalar, as in Base, and
+    # computed only once, as for zero-dimensional `Array`s
+    for a0 in (fill(2.0), FixedSizeArray(fill(2.0)))
+        @test FastBroadcast.use_fast_broadcast(style(a0))
+        ncalls = Ref(0)
+        g(a) = (ncalls[] += 1; a + 1)
+        @test (@.. g(a0)) === g.(a0) === 3.0
+        ncalls[] = 0
+        @test (@.. x = g(a0)) == fill(3.0, 4)
+        @test ncalls[] == 1
+        ncalls[] = 0
+        @test (@.. x = y + 2 * g(a0)) == y .+ 6
+        @test ncalls[] == 1
+        @test (@.. a0 = y[1] + 1)[] == y[1] + 1
+    end
 end

@@ -54,8 +54,7 @@ broadcast should use multithreading via [ThreadTeams.jl](https://github.com/vchu
 per thread, and the chunks run as an [OhMyThreads.jl](https://github.com/JuliaFolds2/OhMyThreads.jl)
 `tforeach` on ThreadTeams' persistent worker team (`TeamScheduler`). Start Julia with
 multiple threads to benefit from this, and load `ThreadTeams` to activate the threaded
-code path. Destinations whose elements can share storage, such as `BitArray`,
-use serial execution.
+code path.
 
 ```julia
 julia> using FastBroadcast, ThreadTeams
@@ -72,9 +71,11 @@ foo_parallel! (generic function with 1 method)
 
 julia> src = rand(10^4); dest = similar(src);
 
-julia> foo_serial!(dest, src);
+julia> @btime foo_serial!($dest, $src);
+  50.860 μs (0 allocations: 0 bytes)
 
-julia> foo_parallel!(dest, src);
+julia> @btime foo_parallel!($dest, $src);
+  17.245 μs (1 allocation: 48 bytes)
 ```
 
 The `thread` argument accepts `true`/`false` or the exported types
@@ -89,7 +90,9 @@ julia> function foo_maybe_parallel!(dest, src, thread)
        end
 foo_maybe_parallel! (generic function with 1 method)
 
-julia> foo_maybe_parallel!(dest, src, Serial());
+julia> @btime foo_maybe_parallel!($dest, $src, $(Serial()));
+  51.682 μs (0 allocations: 0 bytes)
 
-julia> foo_maybe_parallel!(dest, src, Threaded());
+julia> @btime foo_maybe_parallel!($dest, $src, $(Threaded()));
+  17.360 μs (1 allocation: 48 bytes)
 ```

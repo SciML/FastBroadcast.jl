@@ -2,7 +2,7 @@ using SciMLTesting, FastBroadcast, Test
 
 # ExplicitImports only sees an extension module once its trigger package is loaded, so
 # load every weakdep here to bring the extensions into the set of scanned submodules.
-using FixedSizeArrays, Polyester, Static, ThreadTeams
+using Polyester, Static, ThreadTeams
 
 # ExplicitImports ignore-lists (per-check, keyed by check short name). Every entry is
 # a non-public name of a dependency that FastBroadcast must use and that has no public
@@ -17,20 +17,21 @@ using FixedSizeArrays, Polyester, Static, ThreadTeams
 #     supported Julia versions).
 #   * ArrayInterface `indices_do_not_alias`/`flatten_tuples` are non-public in ArrayInterface
 #     (confirmed: not exported, not `public`-declared) with no public replacement.
-#   * FixedSizeArrays `FixedSizeArrayBroadcastStyle` is the non-public style that
-#     FixedSizeArraysExt opts into the fast path.
-#   * Polyester `batch` and ThreadTeams `nchunks` are the backend scheduling hooks.
+#   * Polyester `batch` is the scheduler entry point used by its extension.
+#   * ThreadTeams `nchunks` is documented API (the number of chunks a loop gets right now,
+#     used to split the last axis) but ThreadTeams declares nothing `public`.
 #   * FastBroadcast's own `fast_materialize`/`fast_materialize!`/`fast_materialize_threaded`/
-#     `fast_materialize_threaded!`/`_view`/`use_fast_broadcast` are the internal hooks its
-#     extensions exist to add methods to. An extension has no public spelling for the parent's dispatch points,
-#     so these stay ignored rather than being promoted to public API.
+#     `fast_materialize_threaded!`/`_view`/`_check_fast_materialize`/
+#     `_fast_materialize_block!` are the internal hooks and kernels its extensions exist
+#     to add methods to and to run. An extension has no public spelling for the parent's
+#     dispatch points, so these stay ignored rather than being promoted to public API.
 const EI_KWARGS = (;
     all_explicit_imports_are_public = (;
         ignore = (
-            :AbstractArrayStyle, :Broadcasted, :materialize, :materialize!,
+            :Broadcasted, :DefaultArrayStyle, :materialize, :materialize!,
             :flatten_tuples, :indices_do_not_alias, :Fix1,
-            :_view, :fast_materialize, :fast_materialize!, :use_fast_broadcast,
-            :batch, :_can_partition, :_check_fast_materialize, :_fast_materialize_block!,
+            :_view, :fast_materialize, :fast_materialize!, :batch,
+            :_check_fast_materialize, :_fast_materialize_block!,
         ),
     ),
     all_qualified_accesses_are_public = (;
@@ -40,8 +41,7 @@ const EI_KWARGS = (;
             :Experimental, :RefValue, :Slice, :broadcasted,
             :check_broadcast_shape, :combine_eltypes, :front,
             :get_extension, :maybeview, :register_error_hint, :tail,
-            :fast_materialize_threaded, :fast_materialize_threaded!,
-            :FixedSizeArrayBroadcastStyle, :use_fast_broadcast, :nchunks,
+            :nchunks, :fast_materialize_threaded, :fast_materialize_threaded!,
         ),
     ),
 )
@@ -49,7 +49,7 @@ const EI_KWARGS = (;
 # ExplicitImports silently skips an extension that fails to load, so assert the
 # extension modules actually exist rather than trusting a green run_qa.
 @testset "Extensions loaded" begin
-    for ext in (:FastBroadcastPolyesterExt, :FastBroadcastStaticExt, :FastBroadcastThreadTeamsExt, :FixedSizeArraysExt)
+    for ext in (:FastBroadcastPolyesterExt, :FastBroadcastStaticExt, :FastBroadcastThreadTeamsExt)
         @test Base.get_extension(FastBroadcast, ext) !== nothing
     end
 end

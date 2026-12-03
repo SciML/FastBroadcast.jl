@@ -1,7 +1,7 @@
 module FastBroadcastPolyesterExt
 
 using FastBroadcast: FastBroadcast, Serial, fast_materialize!, _view
-using Base.Broadcast: Broadcasted, materialize
+using Base.Broadcast: Broadcasted, materialize, materialize!
 using Polyester: batch
 
 @inline function _batch_broadcast_fn(tup, start, stop)
@@ -28,7 +28,10 @@ Base.@propagate_inbounds function FastBroadcast.fast_materialize_threaded(
     end
 end
 
-function FastBroadcast.fast_materialize_threaded!(dst, bc::Broadcasted)
+function FastBroadcast.fast_materialize_threaded!(dst, bc::Broadcasted{S}) where {S}
+    # Styles without the fast path (e.g. GPU arrays) are materialized as a whole:
+    # splitting them into views can be slow and triggers unaliasing copies (#133).
+    FastBroadcast.use_fast_broadcast(S) || return materialize!(dst, bc)
     dstaxes = axes(dst)
     last_dstaxes = dstaxes[end]
     batch(

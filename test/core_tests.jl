@@ -223,3 +223,34 @@ end
         @test (@.. a0 = y[1] + 1)[] == y[1] + 1
     end
 end
+
+# Array type with a broadcast style that has no fast path; counts how often a
+# broadcast is materialized into a whole `CountingArray`.
+struct CountingArray{T, N, A <: AbstractArray{T, N}} <: AbstractArray{T, N}
+    data::A
+    ncopies::Base.RefValue{Int}
+end
+CountingArray(data) = CountingArray(data, Ref(0))
+Base.size(a::CountingArray) = size(a.data)
+Base.getindex(a::CountingArray, i::Int...) = a.data[i...]
+Base.setindex!(a::CountingArray, v, i::Int...) = (a.data[i...] = v)
+struct CountingStyle{N} <: Base.Broadcast.AbstractArrayStyle{N} end
+CountingStyle{M}(::Val{N}) where {M, N} = CountingStyle{N}()
+Base.BroadcastStyle(::Type{<:CountingArray{T, N}}) where {T, N} = CountingStyle{N}()
+function Base.copyto!(dst::CountingArray, bc::Broadcast.Broadcasted{<:CountingStyle})
+    dst.ncopies[] += 1
+    copyto!(dst.data, Broadcast.Broadcasted{Nothing}(bc.f, bc.args, bc.axes))
+    return dst
+end
+
+@testset "Threaded broadcast without fast path (issue #133)" begin
+    x = CountingArray(zeros(100))
+    y = CountingArray(rand(100))
+    @test !FastBroadcast.use_fast_broadcast(typeof(Base.BroadcastStyle(typeof(x))))
+    for threadopt in (false, true, Serial(), Threaded())
+        x.ncopies[] = 0
+        @.. thread = threadopt x = 0.5 * x + y
+        @test x.ncopies[] == 1
+    end
+    @test x.data ≈ 1.875 .* y.data
+end

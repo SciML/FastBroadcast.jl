@@ -6,7 +6,7 @@
 FastBroadcast.jl exports `@..` that compiles broadcast expressions into loops
 that are easier for the compiler to optimize.
 
-```julia
+```julia-repl
 julia> using FastBroadcast
 
 julia> function fast_foo9(a, b, c, d, e, f, g, h, i)
@@ -36,7 +36,7 @@ It's important to note that FastBroadcast doesn't speed up "dynamic broadcast",
 i.e. when the arguments are not equal-axised or scalars. For example, dynamic
 broadcast happens when the expansion of singleton dimensions occurs:
 
-```julia
+```julia-repl
 julia> b = [1.0];
 
 julia> @btime foo9($a, $b, $c, $d, $e, $f, $g, $h, $i);
@@ -52,7 +52,7 @@ The macro `@..` accepts a keyword argument `thread` to control whether the
 broadcast should use multithreading via [Polyester.jl](https://github.com/JuliaSIMD/Polyester.jl)
 (disabled by default). Start Julia with multiple threads to benefit from this.
 
-```julia
+```julia-repl
 julia> using FastBroadcast, Polyester
 
 julia> function foo_serial!(dest, src)
@@ -80,7 +80,7 @@ type-parameterized struct (e.g. an algorithm configuration), using
 `Serial()`/`Threaded()` enables compile-time dispatch and avoids
 invalidations when Polyester is loaded:
 
-```julia
+```julia-repl
 julia> function foo_maybe_parallel!(dest, src, thread)
            @.. thread=thread dest = log(src)
        end

@@ -2,7 +2,7 @@ name: Benchmark this PR
 
 on:
   pull_request:
-    branches: [master]
+    branches: [main]
     paths-ignore: ['docs/**']
 
 permissions:
@@ -28,5 +28,5 @@ jobs:
         with:
           julia-version: ${{ matrix.version }}
           script: "benchmark/benchmarks.jl"
-          extra-pkgs: "StableRNGs,Polyester"
+          extra-pkgs: "StableRNGs,OhMyThreads"
           job-summary: true

@@ -1,9 +1,9 @@
 using SciMLTesting, FastBroadcast, Test
 
 # ExplicitImports only sees an extension module once its trigger package is loaded, so
-# load every weakdep here to bring FastBroadcastPolyesterExt, FastBroadcastStaticExt, and
+# load every weakdep here to bring FastBroadcastOhMyThreadsExt, FastBroadcastStaticExt, and
 # FixedSizeArraysExt into the set of scanned submodules.
-using FixedSizeArrays, Polyester, Static
+using FixedSizeArrays, OhMyThreads, Static
 
 # ExplicitImports ignore-lists (per-check, keyed by check short name). Every entry is
 # a non-public name of a dependency that FastBroadcast must use and that has no public
@@ -21,15 +21,17 @@ using FixedSizeArrays, Polyester, Static
 #   * FixedSizeArrays `FixedSizeArrayBroadcastStyle` is the non-public style that
 #     FixedSizeArraysExt opts into the fast path.
 #   * FastBroadcast's own `fast_materialize`/`fast_materialize!`/`fast_materialize_threaded`/
-#     `fast_materialize_threaded!`/`_view`/`use_fast_broadcast` are the internal hooks its
-#     extensions exist to add methods to. An extension has no public spelling for the parent's dispatch points,
-#     so these stay ignored rather than being promoted to public API.
+#     `fast_materialize_threaded!`/`_view`/`use_fast_broadcast`/`_check_fast_materialize`/
+#     `_fast_materialize_block!` are the internal hooks and kernels its extensions exist
+#     to add methods to and to run. An extension has no public spelling for the parent's
+#     dispatch points, so these stay ignored rather than being promoted to public API.
 const EI_KWARGS = (;
     all_explicit_imports_are_public = (;
         ignore = (
-            :Broadcasted, :materialize, :materialize!,
+            :Broadcasted, :DefaultArrayStyle, :materialize, :materialize!,
             :flatten_tuples, :indices_do_not_alias, :Fix1,
             :_view, :fast_materialize, :fast_materialize!,
+            :_check_fast_materialize, :_fast_materialize_block!,
         ),
     ),
     all_qualified_accesses_are_public = (;
@@ -48,7 +50,7 @@ const EI_KWARGS = (;
 # ExplicitImports silently skips an extension that fails to load, so assert the
 # extension modules actually exist rather than trusting a green run_qa.
 @testset "Extensions loaded" begin
-    for ext in (:FastBroadcastPolyesterExt, :FastBroadcastStaticExt, :FixedSizeArraysExt)
+    for ext in (:FastBroadcastOhMyThreadsExt, :FastBroadcastStaticExt, :FixedSizeArraysExt)
         @test Base.get_extension(FastBroadcast, ext) !== nothing
     end
 end

@@ -9,6 +9,7 @@ updates:
     directories:
       - "/"
       - "/test/downstream"
+      - "/test/qa"
     schedule:
       interval: "daily"
     groups:

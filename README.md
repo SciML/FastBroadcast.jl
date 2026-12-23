@@ -1,6 +1,6 @@
 # FastBroadcast
 
-[![Build Status](https://github.com/SciML/FastBroadcast.jl/actions/workflows/CI.yml/badge.svg)](https://github.com/SciML/FastBroadcast.jl/actions?query=workflow%3ACI)
+[![Build Status](https://github.com/SciML/FastBroadcast.jl/actions/workflows/CI.yml/badge.svg)](https://github.com/SciML/FastBroadcast.jl/actions/workflows/CI.yml)
 [![Coverage](https://codecov.io/gh/SciML/FastBroadcast.jl/branch/master/graph/badge.svg)](https://codecov.io/gh/SciML/FastBroadcast.jl)
 
 FastBroadcast.jl exports `@..` that compiles broadcast expressions into loops

@@ -10,6 +10,7 @@ OhMyThreads = "67456a42-1dca-4109-a031-0a68de7e3ad5"
 
 [compat]
 Aqua = "0.8"
+FastBroadcast = "1.5.2, 2"
 FixedSizeArrays = "1"
 SafeTestsets = "0.1, 1"
 SciMLTesting = "2.4"

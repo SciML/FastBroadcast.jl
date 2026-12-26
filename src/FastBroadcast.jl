@@ -74,15 +74,6 @@ end
 @inline _rmap(f, a::Tuple{A, B, Vararg}, x::Tuple{X, Y, Vararg}) where {A, B, X, Y} = (
     @inline(f(first(a), first(x))), _rmap(f, Base.tail(a), Base.tail(x))...,
 )
-@inline _rmap(
-    f,
-    a::Tuple{A, B, Vararg},
-    m::Tuple{M, N, Vararg},
-    x::Tuple{X, Y, Vararg}
-) where {A, B, M, N, X, Y} = (
-    @inline(f(first(a), first(m), first(x))),
-    _rmap(f, Base.tail(a), Base.tail(m), Base.tail(x))...,
-)
 
 struct SingularAxis
 end

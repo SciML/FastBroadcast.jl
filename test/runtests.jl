@@ -14,8 +14,7 @@ run_tests(;
         # `--check-bounds=no` (PerformanceTestTools spawns one) so its
         # `@allocated == 0` assertions actually run; under Pkg.test's default
         # `--check-bounds=yes` the `check_bounds != 1` guard would skip them.
-        return VERSION >= v"1.6" &&
-            PerformanceTestTools.@include("vectorization_tests.jl")
+        return PerformanceTestTools.@include("vectorization_tests.jl")
     end,
     qa = (; env = joinpath(@__DIR__, "qa"), body = joinpath(@__DIR__, "qa", "qa.jl")),
     # Match the pre-conversion dispatcher: GROUP=All (the unset default) ran only

@@ -60,14 +60,10 @@ res = @.. @views a = c * b[1:2]
 @test res == (@. @views a = c * b[1:2])
 @test a === (@.. a)
 @test (a .^ b) == (@.. a^b)
-@static if VERSION >= v"1.6"
-    var".foo"(a) = a
-    @views @.. a = var".foo".(b[1:2]) .+ $abs2(c)
-    @views @.. thread = true a = var".foo".(b[1:2]) .+ $(abs2(c))
-    @test a == [4, 6]
-else
-    a = [4, 6]
-end
+var".foo"(a) = a
+@views @.. a = var".foo".(b[1:2]) .+ $abs2(c)
+@views @.. thread = true a = var".foo".(b[1:2]) .+ $(abs2(c))
+@test a == [4, 6]
 @test (@.. x[2:3, 1] + a) == [6, 9]
 r = copy(y)
 @test (@.. r[3:4] += x[2:3, 1] + a) == [13, 17]

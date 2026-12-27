@@ -95,6 +95,36 @@ v = 100 .* rand(5)
 d = 5
 @.. @view(Q[:, k]) = v / d
 @test Q ≈ hcat(v ./ d, @view(Q[:, 2]))
+
+@testset "Range-indexed views" begin
+    v = collect(1:6)
+    dst = zeros(Int, 6)
+    x = view(v, 2:5)
+    y = view(dst, 1:4)
+    @test (@.. y = x + 1) == x .+ 1
+    @test dst == [3, 4, 5, 6, 0, 0]
+    short = view(v, 2:3)
+    @test_throws DimensionMismatch @.. y = short + 1
+
+    A = reshape(collect(1:20), 4, 5)
+    B = zero(A)
+    X = view(A, :, 2:4)
+    Y = view(B, :, 1:3)
+    @test (@.. Y = X + 1) == X .+ 1
+
+    xrow = view(A, 2, 1:3)
+    yrow = view(B, 1, 2:4)
+    @test (@.. yrow = xrow * 2) == xrow .* 2
+
+    empty_src = view(A, 2:1, :)
+    empty_dst = view(B, 2:1, :)
+    @test (@.. empty_dst = empty_src + 1) === empty_dst
+    @test isempty(empty_dst)
+
+    row = view(transpose(v), :, 1:3)
+    @test (@.. Y = X + row) == X .+ row
+end
+
 @testset "Sparse" begin
     x = sparse([1, 2, 0, 4])
     y = sparse([1, 0, 0, 4])

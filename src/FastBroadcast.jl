@@ -87,6 +87,11 @@ const VecAdjTrans = Union{Transpose{T, M}, Adjoint{T, M}} where {T, M <: Abstrac
 semi_static_axes(A) = Base.axes(A)
 semi_static_axes(A::VecAdjTrans) = (SingularAxis(), only(semi_static_axes(parent(A))))
 semi_static_axes(A::Tuple{T}) where {T} = (SingularAxis(),)
+function semi_static_axes(
+        S::SubArray{<:Any, <:Any, <:Array, <:Tuple{Vararg{Union{Integer, AbstractUnitRange}}}}
+    )
+    return Base.axes(S)
+end
 function semi_static_axes(S::SubArray)
     parent_axes = semi_static_axes(parent(S))
     return flatten_tuples(_rmap(singularize_singular_slice, parent_axes, S.indices))
